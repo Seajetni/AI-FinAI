@@ -10,7 +10,7 @@ let ortSession = null;
 let faceMesh = null;
 let camera = null;
 let isRunning = false;
-let isFlipped = true;
+let isFlipped = false;
 let isMuted = false;
 
 // Performance & Tracking State
@@ -454,15 +454,9 @@ btnStartPrompt.addEventListener('click', startCamera);
 
 btnFlip.addEventListener('click', () => {
   isFlipped = !isFlipped;
-  if (isFlipped) {
-    videoEl.classList.remove('no-flip');
-    overlayCanvas.classList.remove('no-flip');
-    flipStatus.textContent = "เปิด";
-  } else {
-    videoEl.classList.add('no-flip');
-    overlayCanvas.classList.add('no-flip');
-    flipStatus.textContent = "ปิด";
-  }
+  videoEl.classList.toggle('mirrored', isFlipped);
+  overlayCanvas.classList.toggle('mirrored', isFlipped);
+  flipStatus.textContent = isFlipped ? "เปิด" : "ปิด";
 });
 
 btnMute.addEventListener('click', () => {

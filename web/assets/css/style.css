@@ -195,11 +195,11 @@ video#webcam {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transform: scaleX(-1);
+  transform: scaleX(1);
 }
 
-video#webcam.no-flip {
-  transform: scaleX(1);
+video#webcam.mirrored {
+  transform: scaleX(-1);
 }
 
 canvas#overlayCanvas {
@@ -208,12 +208,12 @@ canvas#overlayCanvas {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transform: scaleX(-1);
+  transform: scaleX(1);
   pointer-events: none;
 }
 
-canvas#overlayCanvas.no-flip {
-  transform: scaleX(1);
+canvas#overlayCanvas.mirrored {
+  transform: scaleX(-1);
 }
 
 /* Top-left camera badge on video */
