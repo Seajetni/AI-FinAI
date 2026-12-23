@@ -1,0 +1,12 @@
+{
+  "private": true,
+  "scripts": {
+    "build": "tailwindcss -i theme.css -o assets/tailwind.css --minify && node build.cjs"
+  },
+  "dependencies": {
+    "@mediapipe/face_mesh": "0.4.1633559619",
+    "onnxruntime-web": "1.18.0",
+    "tailwindcss": "4.3.5",
+    "@tailwindcss/cli": "4.3.5"
+  }
+}

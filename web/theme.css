@@ -1,0 +1,11 @@
+@import "tailwindcss" source(none);
+@source "./index.html";
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Prompt", system-ui, sans-serif;
+  --color-ink: #102d38;
+  --color-muted: #536a74;
+  --color-teal: #00796d;
+  --color-mint: #73f0d2;
+  --color-line: #dce6e8;
+  --color-paper: #f3f7f8;
+}

@@ -8,6 +8,6 @@
 
 ## ทดลองในเครื่อง
 
-รัน `python -m http.server 8000 --bind 127.0.0.1 --directory web` แล้วเปิด http://127.0.0.1:8000 และอนุญาตให้ใช้กล้อง
+เข้าโฟลเดอร์ `web` รัน `npm ci` และ `npm run build` จากนั้นรัน `python -m http.server 8000 --bind 127.0.0.1 --directory public` แล้วเปิด http://localhost:8000 และอนุญาตให้ใช้กล้อง
 
 เปิด `test.ipynb` จากโฟลเดอร์โปรเจกต์เพื่อฝึกหรือส่งออกโมเดลจาก `best_model.pth` เซลล์ส่งออกจะเขียนไฟล์ `web/assets/models/eye_model.onnx` ที่รวมค่าน้ำหนักไว้แล้ว

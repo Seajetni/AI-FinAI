@@ -1,497 +1,198 @@
-// Eye State AI - Client-Side Real-time Detection
-// Powered by ONNX Runtime Web & MediaPipe Face Mesh
-// Warm Organic Ceramic Theme
+'use strict';
+const $ = id => document.getElementById(id);
+const video = $('video'), view = $('view'), ctx = view.getContext('2d');
+const frame = document.createElement('canvas'), source = frame.getContext('2d');
+const crop = document.createElement('canvas');
+crop.width = crop.height = 224;
+const pixels = crop.getContext('2d', {willReadFrequently:true});
+const live = window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
+let stream, audio, engine, mesh, model, landmarks, task = Promise.resolve();
+let epoch = 0, mode = '', mirrored = true, sound = true;
+let since, lastTone, lastFrame, count, clock, previous;
 
-const CLASSES = ["Closed", "Open"];
-const MEAN = [0.5, 0.5, 0.5];
-const STD = [0.5, 0.5, 0.5];
-
-let ortSession = null;
-let faceMesh = null;
-let camera = null;
-let isRunning = false;
-let isFlipped = false;
-let isMuted = false;
-
-// Performance & Tracking State
-let lastFrameTime = performance.now();
-let frameCount = 0;
-let fps = 0;
-let closedStartTime = null;
-const smoothedProbs = {};
-
-// DOM Elements
-const videoEl = document.getElementById('webcam');
-const overlayCanvas = document.getElementById('overlayCanvas');
-const overlayCtx = overlayCanvas.getContext('2d');
-const hiddenCropCanvas = document.getElementById('hiddenCropCanvas');
-const hiddenCropCtx = hiddenCropCanvas.getContext('2d', { willReadFrequently: true });
-
-const cropRightCanvas = document.getElementById('cropRightCanvas');
-const cropRightCtx = cropRightCanvas.getContext('2d');
-const cropLeftCanvas = document.getElementById('cropLeftCanvas');
-const cropLeftCtx = cropLeftCanvas.getContext('2d');
-
-const standbyRightIcon = document.getElementById('standbyRightIcon');
-const standbyLeftIcon = document.getElementById('standbyLeftIcon');
-
-const modelStatusEl = document.getElementById('modelStatus');
-const statusDot = document.getElementById('statusDot');
-const statusText = document.getElementById('statusText');
-
-const placeholder = document.getElementById('placeholder');
-const btnStartPrompt = document.getElementById('btnStartPrompt');
-const btnToggleCamera = document.getElementById('btnToggleCamera');
-const btnCameraText = document.getElementById('btnCameraText');
-const btnFlip = document.getElementById('btnFlip');
-const flipStatus = document.getElementById('flipStatus');
-const btnMute = document.getElementById('btnMute');
-const muteStatus = document.getElementById('muteStatus');
-const imageInput = document.getElementById('imageInput');
-
-const videoFps = document.getElementById('videoFps');
-const fpsCounter = document.getElementById('fpsCounter');
-const latencyCounter = document.getElementById('latencyCounter');
-
-const stateLabel = document.getElementById('stateLabel');
-const stateSub = document.getElementById('stateSub');
-const videoStateText = document.getElementById('videoStateText');
-const stateDot = document.getElementById('stateDot');
-const confidenceVal = document.getElementById('confidenceVal');
-const overallBadge = document.getElementById('overallBadge');
-
-const labelRight = document.getElementById('labelRight');
-const labelLeft = document.getElementById('labelLeft');
-const probOpenBar = document.getElementById('probOpenBar');
-const probOpenText = document.getElementById('probOpenText');
-const probClosedBar = document.getElementById('probClosedBar');
-const probClosedText = document.getElementById('probClosedText');
-
-const drowsyAlert = document.getElementById('drowsyAlert');
-const drowsyText = document.getElementById('drowsyText');
-const videoContainer = document.getElementById('videoContainer');
-
-// Web Audio API for Drowsiness Beep Alarm
-let audioCtx = null;
-function playBeepAlarm() {
-  if (isMuted) return;
+function text(id, value) { $(id).textContent = value; }
+function controls() {
+  for (const [id, on] of [['flip',mirrored], ['sound',sound]]) {
+    $(id).setAttribute('aria-pressed',String(on));
+    const label = $(id).querySelector('span');
+    label.textContent = on ? 'เปิด' : 'ปิด';
+    label.style.color = on ? '#00796d' : '#536a74';
+  }
+  view.style.transform = mirrored ? 'scaleX(-1)' : '';
+}
+function unlock() {
   try {
-    if (!audioCtx) {
-      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    }
-    if (audioCtx.state === 'suspended') {
-      audioCtx.resume();
-    }
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(659.25, audioCtx.currentTime); // E5 note (warm, pleasant chime)
-    gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.35);
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    osc.start();
-    osc.stop(audioCtx.currentTime + 0.35);
-  } catch (e) {
-    console.warn("Audio alarm error:", e);
-  }
+    audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    audio.resume().catch(()=>{});
+  } catch { sound = false; controls(); }
 }
-
-// 1. Initialize ONNX Runtime Model
-async function initONNX() {
-  try {
-    statusText.textContent = "กำลังโหลดโมเดล ONNX (1.4MB)...";
-    statusDot.className = "status-dot loading";
-
-    // Set ONNX Runtime Web WASM options
-    ort.env.wasm.numThreads = 1;
-    ort.env.wasm.simd = true;
-
-    // Load eye_model.onnx
-    const modelPath = './assets/models/eye_model.onnx';
-    ortSession = await ort.InferenceSession.create(modelPath, {
-      executionProviders: ['wasm']
-    });
-
-    statusText.innerHTML = 'กล้องพร้อมทำงาน · <span id="fpsHeader">— fps</span>';
-    statusDot.className = "status-dot";
-    console.log("[Info] ONNX model loaded successfully.");
-  } catch (error) {
-    console.error("[Error] Failed to load ONNX model:", error);
-    statusText.textContent = "โหลดโมเดลไม่สำเร็จ: ตรวจสอบไฟล์ eye_model.onnx";
-    statusDot.className = "status-dot error";
-  }
+function beep() {
+  if (!sound || !audio) return;
+  const tone = audio.createOscillator(), gain = audio.createGain();
+  tone.frequency.value = 660;
+  gain.gain.setValueAtTime(.12,audio.currentTime);
+  gain.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.3);
+  tone.connect(gain).connect(audio.destination);
+  tone.start(); tone.stop(audio.currentTime+.31);
 }
-
-// 2. Initialize MediaPipe Face Mesh
-function initFaceMesh() {
-  faceMesh = new FaceMesh({
-    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
-  });
-
-  faceMesh.setOptions({
-    maxNumFaces: 1,
-    refineLandmarks: true,
-    minDetectionConfidence: 0.5,
-    minTrackingConfidence: 0.5
-  });
-
-  faceMesh.onResults(onResults);
+function clearResult(title='รอตรวจ', detail='ยังไม่มีข้อมูล') {
+  previous = since = null;
+  $('alert').hidden = true;
+  text('state',title); text('detail',detail);
+  $('state').style.color = '';
+  for (const id of ['open','closed','confidence','left','right']) text(id,'—');
+  $('ring').setAttribute('stroke-dasharray','0 100');
+  $('openBar').style.width = $('closedBar').style.width = '0%';
 }
-
-// 3. Preprocess 224x224 image into NCHW Float32Array
-function preprocessImage(canvas) {
-  const ctx = canvas.getContext('2d');
-  const imgData = ctx.getImageData(0, 0, 224, 224);
-  const data = imgData.data;
-
-  // 1 x 3 x 224 x 224 = 150,528 float elements
-  const floatData = new Float32Array(1 * 3 * 224 * 224);
-  const planeSize = 224 * 224;
-
-  for (let i = 0; i < planeSize; i++) {
-    const r = data[i * 4] / 255.0;
-    const g = data[i * 4 + 1] / 255.0;
-    const b = data[i * 4 + 2] / 255.0;
-
-    // Normalize with training Mean & Std
-    floatData[i] = (r - MEAN[0]) / STD[0];
-    floatData[planeSize + i] = (g - MEAN[1]) / STD[1];
-    floatData[2 * planeSize + i] = (b - MEAN[2]) / STD[2];
-  }
-
-  return new ort.Tensor('float32', floatData, [1, 3, 224, 224]);
+function reset(message) {
+  epoch++;
+  mode = '';
+  if (stream) stream.getTracks().forEach(t=>t.stop());
+  stream = video.srcObject = null;
+  view.hidden = true; $('art').hidden = false;
+  frame.width = view.width = 1;
+  text('fps','— FPS'); text('mode','กล้องปิดอยู่');
+  text('action',live ? 'เปิดกล้อง' : 'ถ่ายภาพ');
+  text('message',message || (live ? 'เปิดกล้องหรือเลือกภาพใบหน้าเพื่อเริ่มตรวจ' : 'กล้องสดต้องใช้ HTTPS ถ่ายภาพหรือเลือกไฟล์เพื่อตรวจได้'));
+  clearResult();
 }
-
-// Softmax calculation
-function softmax(logits) {
-  const maxLogit = Math.max(logits[0], logits[1]);
-  const exp0 = Math.exp(logits[0] - maxLogit);
-  const exp1 = Math.exp(logits[1] - maxLogit);
-  const sumExp = exp0 + exp1;
-  return [exp0 / sumExp, exp1 / sumExp];
+async function init() {
+  ort.env.wasm.numThreads = 1;
+  ort.env.wasm.wasmPaths = new URL('assets/',location.href).href;
+  model = await ort.InferenceSession.create('assets/models/eye_model.onnx',{executionProviders:['wasm']});
+  mesh = new FaceMesh({locateFile:file=>'assets/mesh/'+file});
+  mesh.setOptions({maxNumFaces:1, refineLandmarks:true, minDetectionConfidence:.5, minTrackingConfidence:.5});
+  mesh.onResults(r=>{ landmarks = r.multiFaceLandmarks?.[0]; });
+  await mesh.initialize();
 }
-
-// 4. Run ONNX Inference on a single 224x224 canvas
-async function runInference(cropCanvas) {
-  if (!ortSession) return null;
-  const tensor = preprocessImage(cropCanvas);
-  const feeds = {};
-  feeds[ortSession.inputNames[0]] = tensor;
-
-  const t0 = performance.now();
-  const results = await ortSession.run(feeds);
-  const latency = performance.now() - t0;
-
-  const logits = results[ortSession.outputNames[0]].data;
-  const probs = softmax(logits); // [prob_closed, prob_open]
-  return { probs, latency };
+async function classify([x,y],size) {
+  const left = Math.max(0,Math.min(frame.width-size,x-size/2));
+  const top = Math.max(0,Math.min(frame.height-size,y-size/2));
+  pixels.drawImage(frame,left,top,size,size,0,0,224,224);
+  const rgba = pixels.getImageData(0,0,224,224).data;
+  const n = 224*224, rgb = new Float32Array(n*3);
+  for(let i=0;i<n;i++) for(let c=0;c<3;c++) rgb[c*n+i]=rgba[i*4+c]/127.5-1;
+  const input = new ort.Tensor('float32',rgb,[1,3,224,224]);
+  const result = await model.run({[model.inputNames[0]]:input});
+  const [closed,open] = result[model.outputNames[0]].data;
+  return 1/(1+Math.exp(open-closed));
 }
-
-// Helper: Crop square from source
-function cropEye(source, cx, cy, size, targetCanvas) {
-  const half = size / 2;
-  const x = Math.max(0, cx - half);
-  const y = Math.max(0, cy - half);
-  const ctx = targetCanvas.getContext('2d');
-  ctx.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
-  ctx.drawImage(source, x, y, size, size, 0, 0, targetCanvas.width, targetCanvas.height);
-  return { x, y, size };
-}
-
-// 5. MediaPipe Result Handler
-async function onResults(results) {
+function show(points,size,probs) {
   const now = performance.now();
-  frameCount++;
-  if (now - lastFrameTime >= 500) {
-    fps = (frameCount * 1000) / (now - lastFrameTime);
-    const fpsText = `${Math.round(fps)} fps`;
-    if (videoFps) videoFps.textContent = fpsText;
-    const headerFpsSpan = document.getElementById('fpsHeader');
-    if (headerFpsSpan) headerFpsSpan.textContent = fpsText;
-    if (fpsCounter) fpsCounter.textContent = fps.toFixed(1);
-    frameCount = 0;
-    lastFrameTime = now;
+  if(now-lastFrame>1000) { previous = since = null; }
+  lastFrame = now;
+  if(previous) probs = probs.map((p,i)=>.7*p+.3*previous[i]);
+  previous = probs;
+  const avg = (probs[0]+probs[1])/2;
+  const both = probs.every(p=>p>.5), mixed = !both && probs.some(p=>p>.5);
+  probs.forEach((p,i)=>{
+    const [x,y]=points[i];
+    ctx.lineWidth = Math.max(2,frame.width/350);
+    ctx.strokeStyle = p>.5?'#ff9842':'#73f0d2';
+    ctx.strokeRect(x-size/2,y-size/2,size,size);
+    text(i?'left':'right',p>.5?'หลับ':'ลืม');
+  });
+  text('state',mixed?'ลืมตาข้างเดียว':both?'หลับตา':'ลืมตา');
+  $('state').style.color = both?'#b54708':'';
+  text('detail','ตรวจพบใบหน้า 1 คน');
+  const conf = Math.round(100*Math.max(avg,1-avg));
+  text('confidence',mixed?'—':conf+'%');
+  $('ring').setAttribute('stroke-dasharray',(mixed?0:conf)+' 100');
+  for(const [id,p] of [['closed',avg],['open',1-avg]]) {
+    const value = (100*p).toFixed(1)+'%';
+    text(id,value); $(id+'Bar').style.width=value;
   }
-
-  overlayCanvas.width = videoEl.videoWidth || 640;
-  overlayCanvas.height = videoEl.videoHeight || 480;
-  overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
-
-  if (!results.multiFaceLandmarks || results.multiFaceLandmarks.length === 0) {
-    stateLabel.textContent = "ไม่พบใบหน้า";
-    stateSub.textContent = "กรุณาหันหน้าเข้าหากล้อง";
-    videoStateText.textContent = "ไม่พบใบหน้า";
-    stateLabel.style.color = "var(--text-secondary)";
-    drowsyAlert.classList.add("hidden");
-    videoContainer.classList.remove("drowsy-active");
-    closedStartTime = null;
-    return;
+  since = both && mode==='camera' ? since ?? now : null;
+  $('alert').hidden = since===null || now-since<1500;
+  if(!$('alert').hidden && now-lastTone>950) { beep(); lastTone=now; }
+}
+async function processFrame(input,id) {
+  const w = input.videoWidth||input.naturalWidth, h = input.videoHeight||input.naturalHeight;
+  if(!w || !h) return;
+  const scale=Math.min(1,960/Math.max(w,h));
+  const width=Math.round(w*scale),height=Math.round(h*scale);
+  if(frame.width!==width || frame.height!==height) {
+    view.width=frame.width=width; view.height=frame.height=height;
   }
-
-  const landmarks = results.multiFaceLandmarks[0];
-  const w = overlayCanvas.width;
-  const h = overlayCanvas.height;
-
-  // Key eye landmarks:
-  // Right eye: 33 (outer), 133 (inner)
-  // Left eye: 362 (inner), 263 (outer)
-  const rOuter = { x: landmarks[33].x * w, y: landmarks[33].y * h };
-  const rInner = { x: landmarks[133].x * w, y: landmarks[133].y * h };
-  const rx = (rOuter.x + rInner.x) / 2;
-  const ry = (rOuter.y + rInner.y) / 2;
-
-  const lInner = { x: landmarks[362].x * w, y: landmarks[362].y * h };
-  const lOuter = { x: landmarks[263].x * w, y: landmarks[263].y * h };
-  const lx = (lOuter.x + lInner.x) / 2;
-  const ly = (lOuter.y + lInner.y) / 2;
-
-  const interOcular = Math.hypot(lx - rx, ly - ry);
-  const eyeCropSize = Math.max(interOcular * 0.48, 44);
-
-  // Crop eyes to 224x224 canvases
-  const boxR = cropEye(videoEl, rx, ry, eyeCropSize, cropRightCanvas);
-  const boxL = cropEye(videoEl, lx, ly, eyeCropSize, cropLeftCanvas);
-
-  // Run AI Inference
-  const resR = await runInference(cropRightCanvas);
-  const resL = await runInference(cropLeftCanvas);
-
-  if (!resR || !resL) return;
-
-  const avgLatency = (resR.latency + resL.latency) / 2;
-  if (latencyCounter) latencyCounter.textContent = Math.round(avgLatency);
-
-  // Exponential Moving Average Smoothing
-  function smooth(key, raw) {
-    if (smoothedProbs[key]) {
-      smoothedProbs[key] = [
-        0.70 * raw[0] + 0.30 * smoothedProbs[key][0],
-        0.70 * raw[1] + 0.30 * smoothedProbs[key][1]
-      ];
-    } else {
-      smoothedProbs[key] = raw;
-    }
-    return smoothedProbs[key];
+  source.drawImage(input,0,0,width,height);
+  ctx.drawImage(frame,0,0);
+  $('art').hidden=true; view.hidden=false;
+  await (engine ||= init());
+  if(id!==epoch) return;
+  landmarks=null;
+  await mesh.send({image:frame});
+  if(id!==epoch) return;
+  if(!landmarks) clearResult('ไม่พบใบหน้า','ลองหันหน้าเข้าหาแสง');
+  else {
+    const points=[[33,133],[362,263]].map(([a,b])=>[
+      (landmarks[a].x+landmarks[b].x)*width/2,(landmarks[a].y+landmarks[b].y)*height/2
+    ]);
+    const size=Math.min(width,height,Math.max(44,.48*Math.hypot(points[0][0]-points[1][0],points[0][1]-points[1][1])));
+    const right=await classify(points[0],size);
+    if(id!==epoch) return;
+    const left=await classify(points[1],size);
+    if(id!==epoch) return;
+    show(points,size,[right,left]);
   }
-
-  const probsR = smooth("R", resR.probs);
-  const probsL = smooth("L", resL.probs);
-
-  const isClosedR = probsR[0] > probsR[1];
-  const isClosedL = probsL[0] > probsL[1];
-
-  const confR = (isClosedR ? probsR[0] : probsR[1]) * 100;
-  const confL = (isClosedL ? probsL[0] : probsL[1]) * 100;
-
-  labelRight.textContent = `${isClosedR ? 'หลับตา' : 'ปกติ'} ${confR.toFixed(0)}%`;
-  labelRight.style.color = isClosedR ? 'var(--accent-warning)' : 'var(--accent-sage)';
-
-  labelLeft.textContent = `${isClosedL ? 'หลับตา' : 'ปกติ'} ${confL.toFixed(0)}%`;
-  labelLeft.style.color = isClosedL ? 'var(--accent-warning)' : 'var(--accent-sage)';
-
-  // Draw Minimalist Reticles on Overlay Canvas
-  function drawBox(box, isClosed, label, conf) {
-    overlayCtx.lineWidth = 2.2;
-    overlayCtx.strokeStyle = isClosed ? '#c86d56' : '#778a6c';
-
-    const x = box.x;
-    const y = box.y;
-    const s = box.size;
-
-    overlayCtx.beginPath();
-    if (overlayCtx.roundRect) {
-      overlayCtx.roundRect(x, y, s, s, 10);
-    } else {
-      overlayCtx.strokeRect(x, y, s, s);
-    }
-    overlayCtx.stroke();
-
-    // Sleek Pill Tag
-    const tagW = 86;
-    const tagH = 20;
-    const tagY = Math.max(4, y - 24);
-    overlayCtx.fillStyle = isClosed ? 'rgba(200, 109, 86, 0.92)' : 'rgba(119, 138, 108, 0.92)';
-    overlayCtx.beginPath();
-    if (overlayCtx.roundRect) {
-      overlayCtx.roundRect(x, tagY, tagW, tagH, 6);
-    } else {
-      overlayCtx.fillRect(x, tagY, tagW, tagH);
-    }
-    overlayCtx.fill();
-
-    overlayCtx.font = '500 11px Prompt, sans-serif';
-    overlayCtx.fillStyle = '#ffffff';
-    overlayCtx.fillText(`${label} ${conf.toFixed(0)}%`, x + 7, tagY + 14);
-  }
-
-  drawBox(boxR, isClosedR, isClosedR ? 'หลับตา' : 'ลืมตา', confR);
-  drawBox(boxL, isClosedL, isClosedL ? 'หลับตา' : 'ลืมตา', confL);
-
-  // Overall calculations
-  const avgClosedProb = (probsR[0] + probsL[0]) / 2;
-  const avgOpenProb = (probsR[1] + probsL[1]) / 2;
-
-  probClosedBar.style.width = `${(avgClosedProb * 100).toFixed(1)}%`;
-  probClosedText.textContent = `${(avgClosedProb * 100).toFixed(1)}%`;
-
-  probOpenBar.style.width = `${(avgOpenProb * 100).toFixed(1)}%`;
-  probOpenText.textContent = `${(avgOpenProb * 100).toFixed(1)}%`;
-
-  const bothClosed = isClosedR && isClosedL;
-
-  if (bothClosed) {
-    stateLabel.textContent = "หลับตา (เตือน!)";
-    videoStateText.textContent = "หลับตา (เตือน!)";
-    stateSub.textContent = "ตรวจพบดวงตาปิดทั้งสองข้าง";
-    stateLabel.style.color = "var(--accent-warning)";
-    confidenceVal.textContent = `${(avgClosedProb * 100).toFixed(0)}%`;
-    confidenceVal.style.color = "var(--accent-warning)";
-    videoContainer.classList.add("drowsy-active");
-
-    // Drowsiness Timer Check
-    if (closedStartTime === null) {
-      closedStartTime = performance.now();
-    }
-    const durationSec = (performance.now() - closedStartTime) / 1000;
-
-    if (durationSec >= 1.5) {
-      drowsyAlert.classList.remove("hidden");
-      drowsyText.textContent = `⚠️ เตือน: ตรวจพบหลับตาต่อเนื่อง! (${durationSec.toFixed(1)}s)`;
-      playBeepAlarm();
-    }
-  } else {
-    closedStartTime = null;
-    drowsyAlert.classList.add("hidden");
-    videoContainer.classList.remove("drowsy-active");
-
-    stateLabel.textContent = "ลืมตา (ปกติ)";
-    videoStateText.textContent = "ลืมตา (ปกติ)";
-    stateSub.textContent = "ตรวจพบใบหน้า 1 คน · ดวงตาปกติ";
-    stateLabel.style.color = "var(--text-primary)";
-    confidenceVal.textContent = `${(avgOpenProb * 100).toFixed(0)}%`;
-    confidenceVal.style.color = "var(--text-primary)";
+  text('message',mode==='camera'?'กำลังตรวจจากกล้อง · เตือนเมื่อหลับตาทั้งสองข้างต่อเนื่อง 1.5 วินาที':'ตรวจภาพแล้ว · เลือกภาพใหม่หรือปิดภาพเพื่อใช้กล้อง');
+  count++;
+  if(mode==='camera' && performance.now()-clock>=1000) {
+    text('fps',Math.round(count*1000/(performance.now()-clock))+' FPS');
+    clock=performance.now(); count=0;
   }
 }
-
-// 6. Camera Controls
-async function startCamera() {
-  if (isRunning) return;
+function queue(input,id) {
+  task = task.then(async()=>{
+    if(id!==epoch) return;
+    await processFrame(input,id);
+    if(id===epoch && mode==='camera') requestAnimationFrame(()=>{if(id===epoch) queue(input,id);});
+  }).catch(error=>{
+    console.error(error);
+    engine=null;
+    if(id===epoch) reset('ตรวจภาพไม่ได้ ลองโหลดหน้าใหม่และตรวจว่าเบราว์เซอร์รองรับ WebGL');
+  });
+  return task;
+}
+async function start() {
+  if(mode) return reset();
+  if(!live) return $('photo').click();
+  unlock();
+  const id=++epoch;
+  mode='camera'; text('action','ปิดกล้อง'); text('message','กำลังขอสิทธิ์ใช้กล้อง…');
   try {
-    placeholder.classList.add("hidden");
-    cropRightCanvas.classList.remove("hidden");
-    cropLeftCanvas.classList.remove("hidden");
-    standbyRightIcon.classList.add("hidden");
-    standbyLeftIcon.classList.add("hidden");
-    labelRight.classList.remove("hidden");
-    labelLeft.classList.remove("hidden");
-
-    btnCameraText.textContent = "กำลังเปิดกล้อง...";
-
-    camera = new Camera(videoEl, {
-      onFrame: async () => {
-        if (isRunning && faceMesh) {
-          await faceMesh.send({ image: videoEl });
-        }
-      },
-      width: 640,
-      height: 480
-    });
-
-    await camera.start();
-    isRunning = true;
-    btnCameraText.textContent = "ปิดกล้อง";
-    btnToggleCamera.classList.add("camera-active");
-    console.log("[Info] Camera started successfully.");
-  } catch (err) {
-    console.error("[Error] Failed to access webcam:", err);
-    alert("ไม่สามารถเข้าถึงกล้องเว็บแคมได้: กรุณาอนุญาตสิทธิ์กล้องในเบราว์เซอร์");
-    stopCamera();
+    const media=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false});
+    if(id!==epoch) return media.getTracks().forEach(t=>t.stop());
+    stream=video.srcObject=media;
+    media.getVideoTracks()[0].onended=()=>{if(id===epoch) reset('กล้องหยุดทำงาน');};
+    await video.play();
+    if(id!==epoch) return;
+    clock=performance.now(); lastTone=lastFrame=count=0;
+    text('mode','กล้องเปิดอยู่'); text('message','กำลังเตรียมโมเดลในเครื่อง…');
+    queue(video,id);
+  } catch(e) {
+    if(id===epoch) reset(e.name==='NotAllowedError'?'โปรดอนุญาตกล้องในการตั้งค่าเว็บไซต์ หรือเลือกภาพแทน':'เปิดกล้องไม่ได้ ลองปิดแอปอื่นที่ใช้กล้อง หรือเลือกภาพแทน');
   }
 }
-
-function stopCamera() {
-  if (camera) {
-    camera.stop();
-  }
-  isRunning = false;
-  placeholder.classList.remove("hidden");
-  cropRightCanvas.classList.add("hidden");
-  cropLeftCanvas.classList.add("hidden");
-  standbyRightIcon.classList.remove("hidden");
-  standbyLeftIcon.classList.remove("hidden");
-  labelRight.classList.add("hidden");
-  labelLeft.classList.add("hidden");
-
-  btnCameraText.textContent = "สลับสถานะ";
-  btnToggleCamera.classList.remove("camera-active");
-  overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
-  drowsyAlert.classList.add("hidden");
-  videoContainer.classList.remove("drowsy-active");
-
-  stateLabel.textContent = "ลืมตา (ปกติ)";
-  videoStateText.textContent = "ลืมตา (ปกติ)";
-  stateSub.textContent = "ตรวจพบใบหน้า 1 คน · ดวงตาปกติ";
-  stateLabel.style.color = "var(--text-primary)";
-  confidenceVal.textContent = "96%";
-  confidenceVal.style.color = "var(--text-primary)";
-  probOpenBar.style.width = "93.4%";
-  probOpenText.textContent = "93.4%";
-  probClosedBar.style.width = "6.6%";
-  probClosedText.textContent = "6.6%";
-  if (videoFps) videoFps.textContent = "— fps";
-  const headerFpsSpan = document.getElementById('fpsHeader');
-  if (headerFpsSpan) headerFpsSpan.textContent = "— fps";
+async function photo(event) {
+  const file=event.target.files[0];
+  if(!file) return;
+  event.target.value='';
+  reset('กำลังวิเคราะห์ภาพ…');
+  const id=epoch, image=new Image();
+  mode='photo'; text('mode','ภาพนิ่ง'); text('action','ปิดภาพ');
+  image.src=URL.createObjectURL(file);
+  try {
+    await image.decode();
+    if(id===epoch) await queue(image,id);
+  } catch { if(id===epoch) reset('เปิดภาพไม่ได้ ลองใช้ไฟล์ JPG หรือ PNG'); }
+  finally { URL.revokeObjectURL(image.src); }
 }
+$('start').onclick=start;
+$('pick').onclick=()=>$('file').click();
+$('file').onchange=$('photo').onchange=photo;
+$('flip').onclick=()=>{ mirrored=!mirrored; controls(); };
+$('sound').onclick=()=>{ sound=!sound; if(sound){ unlock(); beep(); } controls(); };
+document.addEventListener('visibilitychange',()=>{if(document.hidden && mode==='camera') reset();});
+window.addEventListener('pagehide',()=>reset());
+controls(); reset();
 
-// 7. Event Listeners
-btnToggleCamera.addEventListener('click', () => {
-  if (isRunning) stopCamera();
-  else startCamera();
-});
-
-btnStartPrompt.addEventListener('click', startCamera);
-
-btnFlip.addEventListener('click', () => {
-  isFlipped = !isFlipped;
-  videoEl.classList.toggle('mirrored', isFlipped);
-  overlayCanvas.classList.toggle('mirrored', isFlipped);
-  flipStatus.textContent = isFlipped ? "เปิด" : "ปิด";
-});
-
-btnMute.addEventListener('click', () => {
-  isMuted = !isMuted;
-  muteStatus.textContent = isMuted ? "ปิด" : "เปิด";
-});
-
-// Image Upload Tester
-imageInput.addEventListener('change', async (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-
-  stopCamera();
-  placeholder.classList.add("hidden");
-  cropRightCanvas.classList.remove("hidden");
-  cropLeftCanvas.classList.remove("hidden");
-  standbyRightIcon.classList.add("hidden");
-  standbyLeftIcon.classList.add("hidden");
-  labelRight.classList.remove("hidden");
-  labelLeft.classList.remove("hidden");
-
-  const img = new Image();
-  img.src = URL.createObjectURL(file);
-  img.onload = async () => {
-    overlayCanvas.width = img.width;
-    overlayCanvas.height = img.height;
-    overlayCtx.drawImage(img, 0, 0);
-    if (faceMesh) {
-      await faceMesh.send({ image: img });
-    }
-  };
-});
-
-// Startup Initializations
-window.addEventListener('DOMContentLoaded', async () => {
-  initFaceMesh();
-  await initONNX();
-});
