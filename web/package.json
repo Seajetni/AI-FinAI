@@ -1,7 +1,9 @@
 {
   "private": true,
+  "type": "module",
   "scripts": {
-    "build": "tailwindcss -i theme.css -o assets/tailwind.css --minify && node build.cjs"
+    "test": "node --test",
+    "build": "node build.cjs && tailwindcss -i assets/css/tailwind.css -o public/assets/tailwind.css --minify"
   },
   "dependencies": {
     "@fontsource-variable/noto-sans-thai": "5.3.1",

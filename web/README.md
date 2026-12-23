@@ -9,8 +9,33 @@
 - การทดสอบภาพนิ่งแสดงผลเท่านั้น การสลับออกจากหน้ากล้องจะหยุดกล้อง
 - โมเดลทำงานในเบราว์เซอร์ ภาพไม่ถูกส่งไปประมวลผลที่เซิร์ฟเวอร์
 
-## พัฒนา
-ใช้ npm ci และ npm run build ในโฟลเดอร์นี้ จากนั้นรัน python -m http.server 8000 --bind 127.0.0.1 --directory public
-เข้า http://localhost:8000 บนเครื่องเดียวกัน กล้องบนโทรศัพท์ต้องเปิดเว็บผ่าน HTTPS
-แก้หน้าจอที่ index.html และ theme.css ส่วนกล้องและโมเดลอยู่ใน assets/js/app.js
+## ถ้าจะแก้เว็บ ให้เริ่มที่ไฟล์ไหน
 
+| ไฟล์ | หน้าที่ |
+|---|---|
+| index.html | โครงหน้า ปุ่ม ไอคอน และคลาส Tailwind |
+| assets/css/tailwind.css | ต้นทาง Tailwind CSS 4 ฟอนต์ พื้นที่ขอบจอ สถานะกล้อง และการหมุนจอ |
+| assets/js/app.js | จุดเริ่มต้น เชื่อมปุ่มและสลับโหมด |
+| assets/js/Camera.js | สิทธิ์กล้อง สตรีม โหลดภาพ และคิวเฟรม |
+| assets/js/Monitor.js | ประสานการตรวจแต่ละเฟรมและแสดงข้อความ |
+| assets/js/Preview.js | จัดขนาดภาพและวาดกรอบตา |
+| assets/js/EyeDetector.js | หาใบหน้าด้วย MediaPipe ตัดภาพตา และเรียกโมเดล ONNX |
+| assets/js/EyeState.js | แยกตาซ้ายขวาและจับเวลาหลับตาต่อเนื่อง |
+| assets/js/Alarm.js | เสียง แสง และปุ่มทดสอบ |
+| assets/models/eye_model.onnx | โมเดลที่ใช้ตรวจจริง |
+| tests/EyeState.test.js | ทดสอบสถานะตาและเงื่อนไขเตือน |
+| build.cjs | คัดลอกไฟล์เว็บ โมดูล และไฟล์จากไลบรารีที่ต้องใช้ขณะเปิดเว็บ |
+| package.json และ package-lock.json | คำสั่งและเวอร์ชันแพ็กเกจ |
+| vercel.json | ตั้งค่าการเผยแพร่และสิทธิ์กล้อง |
+
+## ทดลองในเครื่อง
+
+รันจากโฟลเดอร์ web ด้วย Node.js รุ่นปัจจุบัน
+
+1. `npm ci` ติดตั้งแพ็กเกจตาม lockfile
+2. `npm test` ทดสอบกฎการเตือน
+3. `npm run build` สร้างเว็บใน public รวมถึง public/assets/tailwind.css
+4. `python -m http.server 8000 --bind 127.0.0.1 --directory public`
+
+เปิด http://localhost:8000 บนเครื่องเดียวกัน กล้องบนโทรศัพท์ต้องเปิดเว็บผ่าน HTTPS
+หลังแก้ต้นฉบับให้ build ใหม่ โฟลเดอร์ public และ node_modules สร้างได้จากคำสั่งข้างต้น จึงไม่เก็บใน Git
