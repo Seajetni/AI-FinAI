@@ -4,9 +4,10 @@
     "build": "tailwindcss -i theme.css -o assets/tailwind.css --minify && node build.cjs"
   },
   "dependencies": {
+    "@fontsource-variable/noto-sans-thai": "5.3.1",
     "@mediapipe/face_mesh": "0.4.1633559619",
+    "@tailwindcss/cli": "4.3.5",
     "onnxruntime-web": "1.18.0",
-    "tailwindcss": "4.3.5",
-    "@tailwindcss/cli": "4.3.5"
+    "tailwindcss": "4.3.5"
   }
 }

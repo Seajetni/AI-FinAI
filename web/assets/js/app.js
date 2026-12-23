@@ -6,25 +6,54 @@ const crop = document.createElement('canvas');
 crop.width = crop.height = 224;
 const pixels = crop.getContext('2d', {willReadFrequently:true});
 const live = window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
-let stream, audio, engine, mesh, model, landmarks, task = Promise.resolve();
-let epoch = 0, mode = '', mirrored = true, sound = true;
-let since, lastTone, lastFrame, count, clock, previous;
 
-function text(id, value) { $(id).textContent = value; }
+let stream, audio, engine, mesh, model, landmarks, task = Promise.resolve();
+let epoch = 0, mode = 'idle', sound = true, previous, since, lastFrame, lastTone;
+let testTimer, testing = false, alarming = false;
+const stage = $('stage'), panel = $('panel');
+function text(id, value) {
+  if ($(id).textContent !== value) $(id).textContent = value;
+}
 function controls() {
-  for (const [id, on] of [['flip',mirrored], ['sound',sound]]) {
-    $(id).setAttribute('aria-pressed',String(on));
-    const label = $(id).querySelector('span');
-    label.textContent = on ? 'เปิด' : 'ปิด';
-    label.style.color = on ? '#00796d' : '#536a74';
-  }
-  view.style.transform = mirrored ? 'scaleX(-1)' : '';
+  $('sound').setAttribute('aria-pressed',String(sound));
+  $('audible').checked = sound;
+  view.style.transform = $('flip').checked ? 'scaleX(-1)' : '';
+  $('light').hidden = !$('visual').checked || !(alarming || testing);
+}
+function status(result,title,detail) {
+  stage.dataset.result = result;
+  text('state',title);
+  text('message',detail);
+}
+function clearResult(title,detail) {
+  previous = since = null;
+  alarming = false;
+  lastTone = -Infinity;
+  controls();
+  status('waiting',title,detail);
+}
+function setMode(next) {
+  mode = stage.dataset.mode = next;
+  $('stop').setAttribute('aria-label',next==='photo'?'ปิดภาพ':'หยุดกล้อง');
+}
+function reset(message) {
+  epoch++;
+  clearTimeout(testTimer);
+  testing = false;
+  setMode('idle');
+  if(stream) stream.getTracks().forEach(t=>t.stop());
+  stream = video.srcObject = null;
+  view.hidden = true;
+  frame.width = view.width = 1;
+  clearResult('','');
+  text('action',live ? 'เปิดกล้อง' : 'ถ่ายภาพ');
+  text('hint',message || (live ? 'สาธิตขณะจอดรถ · ภาพประมวลผลในเครื่อง' : 'กล้องสดต้องใช้ HTTPS กรุณาถ่ายภาพหรือเลือกไฟล์'));
 }
 function unlock() {
   try {
     audio ||= new (window.AudioContext || window.webkitAudioContext)();
-    audio.resume().catch(()=>{});
-  } catch { sound = false; controls(); }
+    audio.resume().catch(()=>{ sound=false; $("visual").checked=true; controls(); });
+  } catch { sound = false; $("visual").checked=true; controls(); }
 }
 function beep() {
   if (!sound || !audio) return;
@@ -35,27 +64,7 @@ function beep() {
   tone.connect(gain).connect(audio.destination);
   tone.start(); tone.stop(audio.currentTime+.31);
 }
-function clearResult(title='รอตรวจ', detail='ยังไม่มีข้อมูล') {
-  previous = since = null;
-  $('alert').hidden = true;
-  text('state',title); text('detail',detail);
-  $('state').style.color = '';
-  for (const id of ['open','closed','confidence','left','right']) text(id,'—');
-  $('ring').setAttribute('stroke-dasharray','0 100');
-  $('openBar').style.width = $('closedBar').style.width = '0%';
-}
-function reset(message) {
-  epoch++;
-  mode = '';
-  if (stream) stream.getTracks().forEach(t=>t.stop());
-  stream = video.srcObject = null;
-  view.hidden = true; $('art').hidden = false;
-  frame.width = view.width = 1;
-  text('fps','— FPS'); text('mode','กล้องปิดอยู่');
-  text('action',live ? 'เปิดกล้อง' : 'ถ่ายภาพ');
-  text('message',message || (live ? 'เปิดกล้องหรือเลือกภาพใบหน้าเพื่อเริ่มตรวจ' : 'กล้องสดต้องใช้ HTTPS ถ่ายภาพหรือเลือกไฟล์เพื่อตรวจได้'));
-  clearResult();
-}
+
 async function init() {
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.wasmPaths = new URL('assets/',location.href).href;
@@ -77,34 +86,38 @@ async function classify([x,y],size) {
   const [closed,open] = result[model.outputNames[0]].data;
   return 1/(1+Math.exp(open-closed));
 }
-function show(points,size,probs) {
-  const now = performance.now();
-  if(now-lastFrame>1000) { previous = since = null; }
-  lastFrame = now;
-  if(previous) probs = probs.map((p,i)=>.7*p+.3*previous[i]);
-  previous = probs;
-  const avg = (probs[0]+probs[1])/2;
-  const both = probs.every(p=>p>.5), mixed = !both && probs.some(p=>p>.5);
-  probs.forEach((p,i)=>{
-    const [x,y]=points[i];
-    ctx.lineWidth = Math.max(2,frame.width/350);
-    ctx.strokeStyle = p>.5?'#ff9842':'#73f0d2';
-    ctx.strokeRect(x-size/2,y-size/2,size,size);
-    text(i?'left':'right',p>.5?'หลับ':'ลืม');
-  });
-  text('state',mixed?'ลืมตาข้างเดียว':both?'หลับตา':'ลืมตา');
-  $('state').style.color = both?'#b54708':'';
-  text('detail','ตรวจพบใบหน้า 1 คน');
-  const conf = Math.round(100*Math.max(avg,1-avg));
-  text('confidence',mixed?'—':conf+'%');
-  $('ring').setAttribute('stroke-dasharray',(mixed?0:conf)+' 100');
-  for(const [id,p] of [['closed',avg],['open',1-avg]]) {
-    const value = (100*p).toFixed(1)+'%';
-    text(id,value); $(id+'Bar').style.width=value;
+
+function brackets(x,y,size,closed) {
+  const w=size*.55,h=size*.34, len=Math.min(w,h)*.52;
+  ctx.lineWidth=Math.max(2,frame.width/420);
+  ctx.strokeStyle=closed?'#ff6447':'#ffad20';
+  ctx.beginPath();
+  for(const u of [-1,1]) for(const v of [-1,1]){
+    ctx.moveTo(x+u*(w-len),y+v*h);
+    ctx.lineTo(x+u*w,y+v*h);
+    ctx.lineTo(x+u*w,y+v*(h-len));
   }
-  since = both && mode==='camera' ? since ?? now : null;
-  $('alert').hidden = since===null || now-since<1500;
-  if(!$('alert').hidden && now-lastTone>950) { beep(); lastTone=now; }
+  ctx.stroke();
+}
+// MediaPipe indices 33/133 belong to the person's right eye before display mirroring.
+function show(points,size,probs,now=performance.now()) {
+  if(now-lastFrame>1000) previous=since=null;
+  lastFrame=now;
+  if(previous) probs=probs.map((p,i)=>.7*p+.3*previous[i]);
+  previous=probs;
+  const [right,left]=probs.map(p=>p>.5);
+  points.forEach(([x,y],i)=>brackets(x,y,size,probs[i]>.5));
+  const both=right && left;
+  since=both && mode==='camera' ? since ?? now : null;
+  alarming=since!==null && now-since>=Number($('delay').value);
+  const detail=mode==='photo'?'ผลจากภาพนิ่ง':'กำลังตรวจจับ';
+  if(alarming) {
+    status('alarm','หลับตาทั้งสองข้าง','เตือน · หลับตาต่อเนื่อง');
+    if(now-lastTone>=950) { beep(); lastTone=now; }
+  } else if(both) status('both','หลับตาทั้งสองข้าง',detail);
+  else if(left || right) status('single',left?'หลับตาข้างซ้าย':'หลับตาข้างขวา',detail);
+  else status('open','ลืมตา',detail);
+  $('light').hidden = !$('visual').checked || !(alarming || testing);
 }
 async function processFrame(input,id) {
   const w = input.videoWidth||input.naturalWidth, h = input.videoHeight||input.naturalHeight;
@@ -116,13 +129,13 @@ async function processFrame(input,id) {
   }
   source.drawImage(input,0,0,width,height);
   ctx.drawImage(frame,0,0);
-  $('art').hidden=true; view.hidden=false;
+  view.hidden=false;
   await (engine ||= init());
   if(id!==epoch) return;
   landmarks=null;
   await mesh.send({image:frame});
   if(id!==epoch) return;
-  if(!landmarks) clearResult('ไม่พบใบหน้า','ลองหันหน้าเข้าหาแสง');
+  if(!landmarks) clearResult('ไม่พบใบหน้า','จัดใบหน้าให้อยู่กลางภาพ');
   else {
     const points=[[33,133],[362,263]].map(([a,b])=>[
       (landmarks[a].x+landmarks[b].x)*width/2,(landmarks[a].y+landmarks[b].y)*height/2
@@ -134,65 +147,99 @@ async function processFrame(input,id) {
     if(id!==epoch) return;
     show(points,size,[right,left]);
   }
-  text('message',mode==='camera'?'กำลังตรวจจากกล้อง · เตือนเมื่อหลับตาทั้งสองข้างต่อเนื่อง 1.5 วินาที':'ตรวจภาพแล้ว · เลือกภาพใหม่หรือปิดภาพเพื่อใช้กล้อง');
-  count++;
-  if(mode==='camera' && performance.now()-clock>=1000) {
-    text('fps',Math.round(count*1000/(performance.now()-clock))+' FPS');
-    clock=performance.now(); count=0;
-  }
+
 }
 function queue(input,id) {
-  task = task.then(async()=>{
+  task=task.then(async()=>{
     if(id!==epoch) return;
     await processFrame(input,id);
-    if(id===epoch && mode==='camera') requestAnimationFrame(()=>{if(id===epoch) queue(input,id);});
+    if(id===epoch && mode==='camera') {
+      if(video.requestVideoFrameCallback) video.requestVideoFrameCallback(()=>{if(id===epoch) queue(input,id);});
+      else requestAnimationFrame(()=>{if(id===epoch) queue(input,id);});
+    }
   }).catch(error=>{
     console.error(error);
     engine=null;
-    if(id===epoch) reset('ตรวจภาพไม่ได้ ลองโหลดหน้าใหม่และตรวจว่าเบราว์เซอร์รองรับ WebGL');
+    if(id===epoch) reset('ตรวจภาพไม่ได้ ลองโหลดหน้าใหม่หรือใช้เบราว์เซอร์ที่รองรับ WebGL');
   });
   return task;
 }
 async function start() {
-  if(mode) return reset();
   if(!live) return $('photo').click();
+  reset();
   unlock();
-  const id=++epoch;
-  mode='camera'; text('action','ปิดกล้อง'); text('message','กำลังขอสิทธิ์ใช้กล้อง…');
+  const id=epoch;
+  setMode('camera');
+  status('waiting','กำลังเปิดกล้อง','โปรดอนุญาตกล้อง');
   try {
-    const media=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false});
+    const facing=$('lens').value;
+    const media=await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:facing==='environment'?{exact:facing}:{ideal:facing},width:{ideal:1280},height:{ideal:720}},audio:false
+    });
     if(id!==epoch) return media.getTracks().forEach(t=>t.stop());
     stream=video.srcObject=media;
     media.getVideoTracks()[0].onended=()=>{if(id===epoch) reset('กล้องหยุดทำงาน');};
     await video.play();
     if(id!==epoch) return;
-    clock=performance.now(); lastTone=lastFrame=count=0;
-    text('mode','กล้องเปิดอยู่'); text('message','กำลังเตรียมโมเดลในเครื่อง…');
+    clearResult('กำลังเตรียมระบบ','กำลังโหลดโมเดล');
     queue(video,id);
   } catch(e) {
-    if(id===epoch) reset(e.name==='NotAllowedError'?'โปรดอนุญาตกล้องในการตั้งค่าเว็บไซต์ หรือเลือกภาพแทน':'เปิดกล้องไม่ได้ ลองปิดแอปอื่นที่ใช้กล้อง หรือเลือกภาพแทน');
+    if(id!==epoch) return;
+    if(facingBack()) { $('lens').value='user'; $('flip').checked=true; }
+    reset(e.name==='NotAllowedError'?'โปรดอนุญาตกล้องในการตั้งค่าเว็บไซต์ หรือเลือกภาพแทน':'เปิดกล้องที่เลือกไม่ได้ ลองใช้กล้องหน้าหรือเลือกภาพ');
   }
+}
+function facingBack() { return $('lens').value==='environment'; }
+function changeLens() {
+  $('flip').checked=!facingBack();
+  controls();
+  if(mode==='camera') start();
 }
 async function photo(event) {
   const file=event.target.files[0];
   if(!file) return;
   event.target.value='';
-  reset('กำลังวิเคราะห์ภาพ…');
-  const id=epoch, image=new Image();
-  mode='photo'; text('mode','ภาพนิ่ง'); text('action','ปิดภาพ');
+  reset();
+  const id=epoch,image=new Image();
+  setMode('photo');
+  status('waiting','กำลังวิเคราะห์ภาพ','');
   image.src=URL.createObjectURL(file);
   try {
     await image.decode();
     if(id===epoch) await queue(image,id);
-  } catch { if(id===epoch) reset('เปิดภาพไม่ได้ ลองใช้ไฟล์ JPG หรือ PNG'); }
+  } catch { if(id===epoch) reset('เปิดภาพไม่ได้ ลองใช้ JPG หรือ PNG'); }
   finally { URL.revokeObjectURL(image.src); }
 }
-$('start').onclick=start;
+function setSound(on) {
+  sound=on;
+  if(sound) {unlock();beep();}
+  if(!sound) $('visual').checked=true;
+  controls();
+}
+$('settings').onclick=()=>panel.showModal();
+$('begin').onclick=start;
+$('stop').onclick=()=>{reset();$('begin').focus();};
+$('swap').onclick=()=>{ $('lens').value=facingBack()?'user':'environment';changeLens(); };
+$('lens').onchange=changeLens;
 $('pick').onclick=()=>$('file').click();
+$('choose').onclick=()=>{panel.close();$('file').click();};
 $('file').onchange=$('photo').onchange=photo;
-$('flip').onclick=()=>{ mirrored=!mirrored; controls(); };
-$('sound').onclick=()=>{ sound=!sound; if(sound){ unlock(); beep(); } controls(); };
+$('flip').onchange=controls;
+$('sound').onclick=()=>setSound(!sound);
+$('audible').onchange=e=>setSound(e.target.checked);
+$('visual').onchange=()=>{
+  if(!$('visual').checked && !sound) setSound(true);
+  controls();
+};
+$('test').onclick=()=>{
+  panel.close();
+  clearTimeout(testTimer);
+  testing=true;
+  if(sound){unlock();beep();}
+  controls();
+  testTimer=setTimeout(()=>{testing=false;controls();},1300);
+};
 document.addEventListener('visibilitychange',()=>{if(document.hidden && mode==='camera') reset();});
 window.addEventListener('pagehide',()=>reset());
-controls(); reset();
+reset();
 
