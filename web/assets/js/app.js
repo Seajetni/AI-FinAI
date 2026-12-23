@@ -17,6 +17,9 @@ function text(id, value) {
 function controls() {
   $('sound').setAttribute('aria-pressed',String(sound));
   $('audible').checked = sound;
+  const light = $('visual').checked;
+  $('test').disabled = !sound && !light;
+  text('test',sound ? (light ? 'ทดสอบเสียงและแสง' : 'ทดสอบเสียงเตือน') : (light ? 'ทดสอบแสง' : 'ปิดการเตือนอยู่'));
   view.style.transform = $('flip').checked ? 'scaleX(-1)' : '';
   $('light').hidden = !$('visual').checked || !(alarming || testing);
 }
@@ -46,8 +49,8 @@ function reset(message) {
   view.hidden = true;
   frame.width = view.width = 1;
   clearResult('','');
-  text('action',live ? 'เปิดกล้อง' : 'ถ่ายภาพ');
-  text('hint',message || (live ? 'สาธิตขณะจอดรถ · ภาพประมวลผลในเครื่อง' : 'กล้องสดต้องใช้ HTTPS กรุณาถ่ายภาพหรือเลือกไฟล์'));
+  text('action',live ? 'เปิดกล้องสด' : 'ถ่ายภาพ');
+  text('hint',message || (live ? 'สาธิตขณะจอดรถ · ประมวลผลในเครื่อง' : 'กล้องสดต้องใช้ HTTPS กรุณาถ่ายภาพหรือเลือกไฟล์'));
 }
 function unlock() {
   try {
@@ -112,7 +115,7 @@ function show(points,size,probs,now=performance.now()) {
   alarming=since!==null && now-since>=Number($('delay').value);
   const detail=mode==='photo'?'ผลจากภาพนิ่ง':'กำลังตรวจจับ';
   if(alarming) {
-    status('alarm','หลับตาทั้งสองข้าง','เตือน · หลับตาต่อเนื่อง');
+    status('alarm','หลับตาทั้งสองข้าง','หลับตาต่อเนื่อง');
     if(now-lastTone>=950) { beep(); lastTone=now; }
   } else if(both) status('both','หลับตาทั้งสองข้าง',detail);
   else if(left || right) status('single',left?'หลับตาข้างซ้าย':'หลับตาข้างขวา',detail);
@@ -213,7 +216,6 @@ async function photo(event) {
 function setSound(on) {
   sound=on;
   if(sound) {unlock();beep();}
-  if(!sound) $('visual').checked=true;
   controls();
 }
 $('settings').onclick=()=>panel.showModal();
@@ -227,10 +229,7 @@ $('file').onchange=$('photo').onchange=photo;
 $('flip').onchange=controls;
 $('sound').onclick=()=>setSound(!sound);
 $('audible').onchange=e=>setSound(e.target.checked);
-$('visual').onchange=()=>{
-  if(!$('visual').checked && !sound) setSound(true);
-  controls();
-};
+$('visual').onchange=controls;
 $('test').onclick=()=>{
   panel.close();
   clearTimeout(testTimer);
@@ -242,4 +241,3 @@ $('test').onclick=()=>{
 document.addEventListener('visibilitychange',()=>{if(document.hidden && mode==='camera') reset();});
 window.addEventListener('pagehide',()=>reset());
 reset();
-

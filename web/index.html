@@ -19,7 +19,7 @@
         <span id="action">เปิดกล้อง</span>
       </button>
       <p id="hint" role="status" class="mx-auto mt-4 max-w-xs text-sm text-white/80">กดเพื่อเริ่มตรวจจับดวงตา</p>
-      <button id="pick" class="min-h-11 px-3 underline underline-offset-4">เลือกภาพจากเครื่อง</button>
+      <button id="pick" class="min-h-11 px-3 underline underline-offset-4">ทดสอบด้วยภาพ</button>
     </section>
     <button id="settings" class="absolute grid size-12 place-items-center rounded-full" aria-label="ตั้งค่า" aria-haspopup="dialog">
       <svg viewBox="0 0 24 24"><path d="M10 2h4l.7 2.4 2 .9L19 4.1l2.9 3-1.2 2.2.9 2 2.1.7v3l-2.5.6-1 1.7.9 2.2-2.8 2.5-2.3-1.3-2 .7-.6 2.1h-3.2l-.6-2.3-2-.9-2.2 1.1-2.6-2.7 1.1-2.2-.8-2-2.4-.7v-3.5l2.5-.6.9-2-1.1-2.1 2.8-2.7L8 5l1.5-.7Z" transform="translate(1 1) scale(.9)"/><circle cx="12" cy="12" r="3.5"/></svg>
@@ -50,10 +50,10 @@
     <label>กล้อง<select id="lens"><option value="user">กล้องหน้า</option><option value="environment">กล้องหลัง</option></select></label>
     <label>กลับด้านภาพ<input id="flip" type="checkbox" checked></label>
     <label>เสียงเตือน<input id="audible" type="checkbox" checked></label>
-    <label>แสงที่ขอบจอ<input id="visual" type="checkbox" checked></label>
+    <label>เพิ่มแสงที่ขอบจอ<input id="visual" type="checkbox"></label>
     <label>หลับตาสองข้างนาน<select id="delay"><option value="1000">1 วินาที</option><option value="1500" selected>1.5 วินาที</option><option value="2000">2 วินาที</option><option value="3000">3 วินาที</option></select></label>
-    <button id="test" class="my-3 min-h-12 w-full rounded-xl border border-white/40">ทดสอบการเตือน</button>
-    <button id="choose" class="min-h-12 w-full rounded-xl bg-white text-black">เลือกภาพทดสอบ</button>
+    <button id="test" class="my-3 min-h-12 w-full rounded-xl border border-white/40">ทดสอบเสียงและแสงที่เลือก</button>
+    <button id="choose" class="min-h-12 w-full rounded-xl bg-white text-black">ทดสอบด้วยภาพ</button>
     <p class="mt-4 text-sm text-white/75">ภาพประมวลผลในเครื่อง การเตือนอัตโนมัติใช้กับกล้องสดเมื่อเปิดหน้าจอนี้ไว้เท่านั้น ภาพนิ่งแสดงผลอย่างเดียว</p>
     <p class="mt-2 text-sm text-white/75">ต้นแบบสำหรับสาธิตขณะจอดรถ ผลอาจคลาดเคลื่อน</p>
   </dialog>
@@ -62,3 +62,4 @@
   <script src="assets/js/app.js"></script>
 </body>
 </html>
+
