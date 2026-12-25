@@ -5,8 +5,8 @@ import { Monitor } from './Monitor.js';
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(el => [el.id, el]));
 const alarm = new Alarm(ui);
 const monitor = new Monitor(ui, alarm);
-const camera = new Camera(ui.video, (input, current) => monitor.process(input, current), reset);
 const live = () => ui.stage.dataset.mode === 'camera';
+const camera = new Camera(ui.video, (input, current) => monitor.process(input, current), onCameraError);
 
 function reset(message, lensFailed = false) {
   camera.stop();
@@ -20,6 +20,13 @@ function reset(message, lensFailed = false) {
   ui.hint.textContent = message || (camera.available
     ? 'สาธิตขณะจอดรถ · ประมวลผลในเครื่อง'
     : 'กล้องสดต้องใช้ HTTPS กรุณาถ่ายภาพหรือเลือกไฟล์');
+  mirror();
+}
+
+function onCameraError(message, lensFailed = false) {
+  const fallback = lensFailed && ui.lens.value === 'environment';
+  reset(message, lensFailed);
+  if (fallback) start();
 }
 
 function start() {
@@ -29,6 +36,7 @@ function start() {
   ui.stage.dataset.mode = 'camera';
   ui.stop.setAttribute('aria-label', 'หยุดกล้อง');
   monitor.status('waiting', 'กำลังเปิดกล้อง', 'โปรดอนุญาตกล้อง');
+  mirror();
   camera.start(ui.lens.value);
 }
 
@@ -38,7 +46,7 @@ function changeLens() {
   if (live()) start();
 }
 
-function mirror() { ui.view.style.transform = ui.flip.checked ? 'scaleX(-1)' : ''; }
+function mirror() { ui.view.style.transform = live() && ui.flip.checked ? 'scaleX(-1)' : ''; }
 
 ui.flip.onchange = mirror;
 ui.lens.onchange = changeLens;
@@ -54,6 +62,7 @@ ui.file.onchange = ui.photo.onchange = ({ target }) => {
   ui.stage.dataset.mode = 'photo';
   ui.stop.setAttribute('aria-label', 'ปิดภาพ');
   monitor.status('waiting', 'กำลังวิเคราะห์ภาพ', '');
+  mirror();
   camera.photo(file);
 };
 ui.settings.onclick = () => ui.panel.showModal();
