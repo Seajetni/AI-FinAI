@@ -33,9 +33,10 @@ export class Camera {
       if (id === this.generation) this.queue(this.video, id);
     } catch (error) {
       if (id !== this.generation) return;
-      this.onError(error.name === 'NotAllowedError'
+      const denied = error.name === 'NotAllowedError';
+      this.onError(denied
         ? 'โปรดอนุญาตกล้องในการตั้งค่าเว็บไซต์ หรือเลือกภาพแทน'
-        : 'เปิดกล้องที่เลือกไม่ได้ ลองใช้กล้องหน้าหรือเลือกภาพ', true);
+        : 'เปิดกล้องที่เลือกไม่ได้ ลองใช้กล้องหน้าหรือเลือกภาพ', !denied);
     }
   }
 
